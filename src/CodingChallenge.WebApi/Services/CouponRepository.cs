@@ -1,198 +1,246 @@
-using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
 using CodingChallenge.WebApi.Models;
+using CodingChallenge.WebApi.Data;
 
 namespace CodingChallenge.WebApi.Services;
 
-public class CouponRepository : ICouponRepository
+/// <summary>
+/// Entity Framework-based repository with optimistic concurrency support
+/// </summary>
+public class CouponRepository(CouponDbContext context) : ICouponRepository
 {
-    private readonly ConcurrentDictionary<Guid, Coupon> _couponsById;
-    private readonly ConcurrentDictionary<string, Guid> _couponsByCode;
-    private readonly ConcurrentDictionary<Guid, object> _usageLocks;
-    private readonly object _lockObject = new();
-
-    public CouponRepository()
-    {
-        _couponsById = new ConcurrentDictionary<Guid, Coupon>();
-        _couponsByCode = new ConcurrentDictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        _usageLocks = new ConcurrentDictionary<Guid, object>();
-    }
-
     public async Task<Coupon?> GetByIdAsync(Guid id)
     {
-        await Task.CompletedTask; // Make it truly async for future database integration
-        return _couponsById.TryGetValue(id, out var coupon) ? coupon : null;
+        var entity = await context.Coupons
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id);
+
+        return entity?.ToCoupon();
     }
 
     public async Task<Coupon?> GetByCouponCodeAsync(string couponCode)
     {
-        await Task.CompletedTask;
-
         if (string.IsNullOrWhiteSpace(couponCode))
             return null;
 
-        if (_couponsByCode.TryGetValue(couponCode, out var id))
-        {
-            return await GetByIdAsync(id);
-        }
+        var entity = await context.Coupons
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => EF.Functions.Like(c.CouponCode.ToLower(), couponCode.ToLower()));
 
-        return null;
+        return entity?.ToCoupon();
     }
 
     public async Task<IEnumerable<Coupon>> GetAllAsync()
     {
-        await Task.CompletedTask;
-        return _couponsById.Values.ToList();
+        var entities = await context.Coupons
+            .AsNoTracking()
+            .ToListAsync();
+
+        return entities.Select(e => e.ToCoupon());
     }
 
     public async Task<bool> CreateAsync(Coupon coupon)
     {
-        await Task.CompletedTask;
-
         if (coupon == null)
             return false;
 
-        // Check if coupon code already exists (case-insensitive)
-        if (_couponsByCode.ContainsKey(coupon.CouponCode))
-            return false;
-
-        // Add coupon and create usage lock
-        var added = _couponsById.TryAdd(coupon.Id, coupon);
-        if (added)
+        try
         {
-            _couponsByCode.TryAdd(coupon.CouponCode, coupon.Id);
-            _usageLocks.TryAdd(coupon.Id, new object());
-        }
+            // Check if coupon code already exists (case-insensitive)
+            var existingByCode = await context.Coupons
+                .AsNoTracking()
+                .AnyAsync(c => EF.Functions.Like(c.CouponCode.ToLower(), coupon.CouponCode.ToLower()));
 
-        return added;
+            if (existingByCode)
+                return false;
+
+            var entity = CouponEntity.FromCoupon(coupon);
+            context.Coupons.Add(entity);
+
+            await context.SaveChangesAsync();
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE constraint") == true)
+        {
+            // Handle unique constraint violation (race condition)
+            return false;
+        }
     }
 
     public async Task<bool> UpdateAsync(Coupon coupon)
     {
-        await Task.CompletedTask;
-
         if (coupon == null)
             return false;
 
-        // Check if coupon exists
-        if (!_couponsById.ContainsKey(coupon.Id))
-            return false;
-
-        // Get existing coupon to check if coupon code changed
-        var existing = _couponsById[coupon.Id];
-
-        // If coupon code changed, check if new code is available
-        if (!string.Equals(existing.CouponCode, coupon.CouponCode, StringComparison.OrdinalIgnoreCase))
+        try
         {
-            if (_couponsByCode.ContainsKey(coupon.CouponCode))
-                return false; // New coupon code already exists
+            var entity = await context.Coupons
+                .FirstOrDefaultAsync(c => c.Id == coupon.Id);
 
-            // Remove old coupon code mapping and add new one
-            _couponsByCode.TryRemove(existing.CouponCode, out _);
-            _couponsByCode.TryAdd(coupon.CouponCode, coupon.Id);
+            if (entity == null)
+                return false;
+
+            // Check if coupon code is being changed and if new code already exists
+            if (!string.Equals(entity.CouponCode, coupon.CouponCode, StringComparison.OrdinalIgnoreCase))
+            {
+                var codeExists = await context.Coupons
+                    .AsNoTracking()
+                    .AnyAsync(c => c.Id != coupon.Id &&
+                                 EF.Functions.Like(c.CouponCode.ToLower(), coupon.CouponCode.ToLower()));
+
+                if (codeExists)
+                    return false;
+            }
+
+            entity.UpdateFromCoupon(coupon);
+
+            await context.SaveChangesAsync();
+            return true;
         }
-
-        // Update the coupon
-        _couponsById[coupon.Id] = coupon;
-        return true;
+        catch (DbUpdateConcurrencyException)
+        {
+            // Handle optimistic concurrency conflict
+            return false;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE constraint") == true)
+        {
+            // Handle unique constraint violation
+            return false;
+        }
     }
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        await Task.CompletedTask;
-
-        if (_couponsById.TryRemove(id, out var coupon))
+        try
         {
-            _couponsByCode.TryRemove(coupon.CouponCode, out _);
-            _usageLocks.TryRemove(id, out _);
+            var entity = await context.Coupons
+                .FirstOrDefaultAsync(c => c.Id == id);
+
+            if (entity == null)
+                return false;
+
+            context.Coupons.Remove(entity);
+            await context.SaveChangesAsync();
             return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Handle optimistic concurrency conflict
+            return false;
+        }
+    }
+
+    public async Task<bool> IncrementUsageAsync(Guid id)
+    {
+        const int maxRetries = 3;
+        var retryCount = 0;
+
+        while (retryCount < maxRetries)
+        {
+            try
+            {
+                var entity = await context.Coupons
+                    .FirstOrDefaultAsync(c => c.Id == id);
+
+                if (entity == null)
+                    return false;
+
+                // Check if usage can be incremented
+                if (entity.MaxUsages > 0 && entity.Usages >= entity.MaxUsages)
+                    return false;
+
+                entity.Usages++;
+
+                await context.SaveChangesAsync();
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Optimistic concurrency conflict - refresh and retry
+                retryCount++;
+                context.ChangeTracker.Clear(); // Clear tracked entities
+
+                if (retryCount >= maxRetries)
+                    return false;
+
+                // Small delay before retry
+                await Task.Delay(10 * retryCount);
+            }
         }
 
         return false;
     }
 
-    public async Task<bool> IncrementUsageAsync(Guid id)
-    {
-        await Task.CompletedTask;
-
-        if (!_couponsById.TryGetValue(id, out var coupon))
-            return false;
-
-        // Get or create usage lock for this specific coupon
-        var usageLock = _usageLocks.GetOrAdd(id, _ => new object());
-
-        lock (usageLock)
-        {
-            // Re-fetch coupon to ensure we have latest version
-            if (!_couponsById.TryGetValue(id, out coupon))
-                return false;
-
-            // Check if usage can be incremented
-            if (coupon.MaxUsages > 0 && coupon.Usages >= coupon.MaxUsages)
-                return false;
-
-            // Create updated coupon with incremented usage
-            var updatedCoupon = coupon with { Usages = coupon.Usages + 1 };
-            _couponsById[id] = updatedCoupon;
-
-            return true;
-        }
-    }
-
     public async Task<bool> DecrementUsageAsync(Guid id)
     {
-        await Task.CompletedTask;
+        const int maxRetries = 3;
+        var retryCount = 0;
 
-        if (!_couponsById.TryGetValue(id, out var coupon))
-            return false;
-
-        var usageLock = _usageLocks.GetOrAdd(id, _ => new object());
-
-        lock (usageLock)
+        while (retryCount < maxRetries)
         {
-            // Re-fetch coupon to ensure we have latest version
-            if (!_couponsById.TryGetValue(id, out coupon))
-                return false;
+            try
+            {
+                var entity = await context.Coupons
+                    .FirstOrDefaultAsync(c => c.Id == id);
 
-            // Check if usage can be decremented
-            if (coupon.Usages <= 0)
-                return false;
+                if (entity == null)
+                    return false;
 
-            // Create updated coupon with decremented usage
-            var updatedCoupon = coupon with { Usages = coupon.Usages - 1 };
-            _couponsById[id] = updatedCoupon;
+                // Check if usage can be decremented
+                if (entity.Usages <= 0)
+                    return false;
 
-            return true;
+                entity.Usages--;
+
+                await context.SaveChangesAsync();
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Optimistic concurrency conflict - refresh and retry
+                retryCount++;
+                context.ChangeTracker.Clear(); // Clear tracked entities
+
+                if (retryCount >= maxRetries)
+                    return false;
+
+                // Small delay before retry
+                await Task.Delay(10 * retryCount);
+            }
         }
+
+        return false;
     }
 
     public async Task<bool> CanUseAsync(Guid id)
     {
-        await Task.CompletedTask;
+        var entity = await context.Coupons
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id);
 
-        if (!_couponsById.TryGetValue(id, out var coupon))
+        if (entity == null)
             return false;
 
         // MaxUsages = 0 means unlimited usage
-        return coupon.MaxUsages == 0 || coupon.Usages < coupon.MaxUsages;
+        return entity.MaxUsages == 0 || entity.Usages < entity.MaxUsages;
     }
 
     public async Task<bool> ExistsAsync(string couponCode)
     {
-        await Task.CompletedTask;
-
         if (string.IsNullOrWhiteSpace(couponCode))
             return false;
 
-        return _couponsByCode.ContainsKey(couponCode);
+        return await context.Coupons
+            .AsNoTracking()
+            .AnyAsync(c => EF.Functions.Like(c.CouponCode.ToLower(), couponCode.ToLower()));
     }
 
     public async Task<int> GetUsageCountAsync(Guid id)
     {
-        await Task.CompletedTask;
+        var entity = await context.Coupons
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id);
 
-        if (_couponsById.TryGetValue(id, out var coupon))
-            return coupon.Usages;
-
-        return -1; // Coupon not found
+        return entity?.Usages ?? -1; // -1 indicates coupon not found
     }
 }

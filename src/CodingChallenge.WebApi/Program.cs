@@ -1,6 +1,8 @@
 using Microsoft.OpenApi.Models;
+using Microsoft.EntityFrameworkCore;
 using CodingChallenge.WebApi.Services;
 using CodingChallenge.WebApi.Additional_Challenges;
+using CodingChallenge.WebApi.Data;
 
 namespace CodingChallenge.WebApi;
 
@@ -17,8 +19,14 @@ public sealed class Program
             .Services
             .AddControllers();
 
+        // Configure Entity Framework with InMemory database
+        builder.Services.AddDbContext<CouponDbContext>(options =>
+            options.UseInMemoryDatabase("CouponDatabase")
+                   .EnableDetailedErrors()
+                   .EnableSensitiveDataLogging()); // Only for development
+
         // Register application services
-        builder.Services.AddSingleton<ICouponRepository, CouponRepository>();
+        builder.Services.AddScoped<ICouponRepository, CouponRepository>(); // Changed from Singleton to Scoped for EF
         builder.Services.AddScoped<ICouponService, CouponService>();
 
         // Register PerformanceChallenge dependencies
