@@ -23,4 +23,22 @@ public record ServiceResult<T>(bool Success, T? Data, string? ErrorMessage, int 
     {
         return new(false, default, errorMessage, statusCode);
     }
+
+    // Modern pattern matching for result handling
+    public TResult Match<TResult>(
+        Func<T, TResult> onSuccess,
+        Func<string, int, TResult> onError)
+    {
+        return Success switch
+        {
+            true when Data is not null => onSuccess(Data),
+            _ => onError(ErrorMessage ?? "Unknown error", StatusCode)
+        };
+    }
+
+    // Implicit conversion to bool for easier checking
+    public static implicit operator bool(ServiceResult<T> result)
+    {
+        return result.Success;
+    }
 }

@@ -2,15 +2,8 @@
 
 namespace CodingChallenge.WebApi.Additional_Challenges;
 
-public class PerformanceChallenge
+public class PerformanceChallenge(IPerformanceChallengeRepository repo)
 {
-    private readonly IPerformanceChallengeRepository _repo;
-
-    public PerformanceChallenge(IPerformanceChallengeRepository repo)
-    {
-        _repo = repo;
-    }
-
     // TODO-001: Challenge: This code is really slow. Can you refactor it in such a way that it is much faster?
     // Answer: The original O(n²) algorithm used nested loops with expensive list operations.
     // Optimized to O(n) by building a product code frequency map in first pass,
@@ -35,34 +28,19 @@ public class PerformanceChallenge
     /// <returns>Returns the number of coupons that have at least one unique product code</returns>
     public int CountCouponsWithUniqueProductCodes()
     {
-        var coupons = _repo.GetAll();
+        var coupons = repo.GetAll();
 
-        // Optimized O(n) algorithm instead of original O(n²)
+        // Optimized O(n) algorithm using modern C# features
 
-        // Step 1: Build frequency map of all product codes - O(n * m)
-        var productCodeFrequency = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // Step 1: Build frequency map using LINQ GroupBy and ToDictionary - O(n * m)
+        var productCodeFrequency = coupons
+            .SelectMany(coupon => coupon.ProductCodes)
+            .GroupBy(code => code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
-        foreach (var coupon in coupons)
-        {
-            foreach (var productCode in coupon.ProductCodes)
-            {
-                productCodeFrequency[productCode] = productCodeFrequency.GetValueOrDefault(productCode, 0) + 1;
-            }
-        }
-
-        // Step 2: Count coupons with at least one unique product code - O(n * m)
-        var result = 0;
-        foreach (var coupon in coupons)
-        {
-            var hasUniqueProduct = coupon.ProductCodes.Any(code =>
-                productCodeFrequency.GetValueOrDefault(code, 0) == 1);
-
-            if (hasUniqueProduct)
-            {
-                result++;
-            }
-        }
-
-        return result;
+        // Step 2: Count coupons with unique product codes using LINQ - O(n * m)
+        return coupons.Count(coupon =>
+            coupon.ProductCodes.Any(code =>
+                productCodeFrequency.GetValueOrDefault(code, 0) == 1));
     }
 }

@@ -2,18 +2,11 @@ using CodingChallenge.WebApi.Models;
 
 namespace CodingChallenge.WebApi.Services;
 
-public class CouponService : ICouponService
+public class CouponService(ICouponRepository repository) : ICouponService
 {
-    private readonly ICouponRepository _repository;
-
-    public CouponService(ICouponRepository repository)
-    {
-        _repository = repository;
-    }
-
     public async Task<ServiceResult<Coupon>> GetByIdAsync(Guid id)
     {
-        var coupon = await _repository.GetByIdAsync(id);
+        var coupon = await repository.GetByIdAsync(id);
 
         if (coupon == null)
         {
@@ -30,7 +23,7 @@ public class CouponService : ICouponService
             return ServiceResult<Coupon>.ErrorResult("Coupon code cannot be empty", 400);
         }
 
-        var coupon = await _repository.GetByCouponCodeAsync(couponCode);
+        var coupon = await repository.GetByCouponCodeAsync(couponCode);
 
         if (coupon == null)
         {
@@ -42,7 +35,7 @@ public class CouponService : ICouponService
 
     public async Task<ServiceResult<IEnumerable<Coupon>>> GetAllAsync()
     {
-        var coupons = await _repository.GetAllAsync();
+        var coupons = await repository.GetAllAsync();
         return ServiceResult<IEnumerable<Coupon>>.SuccessResult(coupons);
     }
 
@@ -62,12 +55,12 @@ public class CouponService : ICouponService
         }
 
         // Check if coupon exists
-        var existingCoupon = await _repository.GetByIdAsync(id);
+        var existingCoupon = await repository.GetByIdAsync(id);
 
         if (existingCoupon == null)
         {
             // Create new coupon
-            var created = await _repository.CreateAsync(coupon);
+            var created = await repository.CreateAsync(coupon);
             if (!created)
             {
                 return ServiceResult<Coupon>.ErrorResult($"Coupon code '{coupon.CouponCode}' already exists", 409);
@@ -78,7 +71,7 @@ public class CouponService : ICouponService
         else
         {
             // Update existing coupon
-            var updated = await _repository.UpdateAsync(coupon);
+            var updated = await repository.UpdateAsync(coupon);
             if (!updated)
             {
                 return ServiceResult<Coupon>.ErrorResult($"Coupon code '{coupon.CouponCode}' already exists", 409);
@@ -91,10 +84,10 @@ public class CouponService : ICouponService
     public async Task<ServiceResult<bool>> UseCouponAsync(Guid id)
     {
         // Check if coupon can be used
-        var canUse = await _repository.CanUseAsync(id);
+        var canUse = await repository.CanUseAsync(id);
         if (!canUse)
         {
-            var coupon = await _repository.GetByIdAsync(id);
+            var coupon = await repository.GetByIdAsync(id);
             if (coupon == null)
             {
                 return ServiceResult<bool>.ErrorResult($"Coupon with ID {id} not found", 404);
@@ -104,7 +97,7 @@ public class CouponService : ICouponService
         }
 
         // Increment usage
-        var success = await _repository.IncrementUsageAsync(id);
+        var success = await repository.IncrementUsageAsync(id);
         if (!success)
         {
             return ServiceResult<bool>.ErrorResult("Failed to update coupon usage", 400);
@@ -115,11 +108,11 @@ public class CouponService : ICouponService
 
     public async Task<ServiceResult<bool>> ValidateUsageAsync(Guid id)
     {
-        var canUse = await _repository.CanUseAsync(id);
+        var canUse = await repository.CanUseAsync(id);
 
         if (!canUse)
         {
-            var coupon = await _repository.GetByIdAsync(id);
+            var coupon = await repository.GetByIdAsync(id);
             if (coupon == null)
             {
                 return ServiceResult<bool>.ErrorResult($"Coupon with ID {id} not found", 404);
@@ -133,59 +126,41 @@ public class CouponService : ICouponService
 
     private static ServiceResult<Coupon> ValidateCoupon(Coupon coupon)
     {
-        if (coupon == null)
+        // Modern pattern matching with guard clauses
+        return coupon switch
         {
-            return ServiceResult<Coupon>.ErrorResult("Coupon cannot be null", 400);
+            null => ServiceResult<Coupon>.ErrorResult("Coupon cannot be null", 400),
+            { CouponCode: null or "" } => ServiceResult<Coupon>.ErrorResult("Coupon code cannot be empty", 400),
+            { Name: null or "" } => ServiceResult<Coupon>.ErrorResult("Coupon name cannot be empty", 400),
+            { Price: < 0 } => ServiceResult<Coupon>.ErrorResult("Price cannot be negative", 400),
+            { MaxUsages: < 0 } => ServiceResult<Coupon>.ErrorResult("MaxUsages cannot be negative", 400),
+            { Usages: < 0 } => ServiceResult<Coupon>.ErrorResult("Usages cannot be negative", 400),
+            { MaxUsages: > 0 } when coupon.Usages > coupon.MaxUsages =>
+                ServiceResult<Coupon>.ErrorResult("Usages cannot exceed MaxUsages", 400),
+            { ProductCodes: null or { Length: 0 } } =>
+                ServiceResult<Coupon>.ErrorResult("At least one product code is required", 400),
+            _ => ValidateProductCodes(coupon)
+        };
+    }
+
+    private static ServiceResult<Coupon> ValidateProductCodes(Coupon coupon)
+    {
+
+        // Check for duplicate product codes using modern LINQ
+        if (coupon.ProductCodes.Any(string.IsNullOrWhiteSpace))
+        {
+            return ServiceResult<Coupon>.ErrorResult("Product codes cannot be empty", 400);
         }
 
-        if (string.IsNullOrWhiteSpace(coupon.CouponCode))
-        {
-            return ServiceResult<Coupon>.ErrorResult("Coupon code cannot be empty", 400);
-        }
+        var duplicateCode = coupon.ProductCodes
+            .GroupBy(code => code, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .FirstOrDefault();
 
-        if (string.IsNullOrWhiteSpace(coupon.Name))
+        if (duplicateCode is not null)
         {
-            return ServiceResult<Coupon>.ErrorResult("Coupon name cannot be empty", 400);
-        }
-
-        if (coupon.Price < 0)
-        {
-            return ServiceResult<Coupon>.ErrorResult("Price cannot be negative", 400);
-        }
-
-        if (coupon.MaxUsages < 0)
-        {
-            return ServiceResult<Coupon>.ErrorResult("MaxUsages cannot be negative", 400);
-        }
-
-        if (coupon.Usages < 0)
-        {
-            return ServiceResult<Coupon>.ErrorResult("Usages cannot be negative", 400);
-        }
-
-        if (coupon.MaxUsages > 0 && coupon.Usages > coupon.MaxUsages)
-        {
-            return ServiceResult<Coupon>.ErrorResult("Usages cannot exceed MaxUsages", 400);
-        }
-
-        if (coupon.ProductCodes == null || coupon.ProductCodes.Length == 0)
-        {
-            return ServiceResult<Coupon>.ErrorResult("At least one product code is required", 400);
-        }
-
-        // Check for duplicate product codes (case-insensitive)
-        var uniqueProductCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var code in coupon.ProductCodes)
-        {
-            if (string.IsNullOrWhiteSpace(code))
-            {
-                return ServiceResult<Coupon>.ErrorResult("Product codes cannot be empty", 400);
-            }
-
-            if (!uniqueProductCodes.Add(code))
-            {
-                return ServiceResult<Coupon>.ErrorResult($"Duplicate product code: {code}", 400);
-            }
+            return ServiceResult<Coupon>.ErrorResult($"Duplicate product code: {duplicateCode}", 400);
         }
 
         return ServiceResult<Coupon>.SuccessResult(coupon);

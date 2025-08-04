@@ -6,20 +6,13 @@ namespace CodingChallenge.WebApi.Controllers;
 
 [ApiController]
 [Route("Test/[controller]")]
-public class PerformanceTestController : ControllerBase
+public class PerformanceTestController(PerformanceChallenge performanceChallenge) : ControllerBase
 {
-    private readonly PerformanceChallenge _performanceChallenge;
-
-    public PerformanceTestController(PerformanceChallenge performanceChallenge)
-    {
-        _performanceChallenge = performanceChallenge;
-    }
-
     [HttpGet("count-unique")]
     public ActionResult<object> CountCouponsWithUniqueProductCodes()
     {
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var result = _performanceChallenge.CountCouponsWithUniqueProductCodes();
+        var result = performanceChallenge.CountCouponsWithUniqueProductCodes();
         stopwatch.Stop();
 
         return Ok(new

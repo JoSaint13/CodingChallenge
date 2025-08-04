@@ -9,52 +9,36 @@ namespace CodingChallenge.WebApi.Controllers;
 
 [ApiController]
 [Route("[controller]")]
-public class CouponsController : ControllerBase
+public class CouponsController(ICouponService couponService) : ControllerBase
 {
-    private readonly ICouponService _couponService;
-
-    public CouponsController(ICouponService couponService)
-    {
-        _couponService = couponService;
-    }
-
     [HttpGet]
     public async Task<ActionResult<Coupon>> GetCouponByCouponCode(string couponCode)
     {
-        var result = await _couponService.GetByCouponCodeAsync(couponCode);
+        var result = await couponService.GetByCouponCodeAsync(couponCode);
 
-        if (!result.Success)
-        {
-            return StatusCode(result.StatusCode, new { error = result.ErrorMessage });
-        }
-
-        return Ok(result.Data);
+        return result.Match<ActionResult<Coupon>>(
+            onSuccess: data => Ok(data),
+            onError: (error, statusCode) => StatusCode(statusCode, new { error }));
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<Coupon>> GetCoupon(Guid id)
     {
-        var result = await _couponService.GetByIdAsync(id);
+        var result = await couponService.GetByIdAsync(id);
 
-        if (!result.Success)
-        {
-            return StatusCode(result.StatusCode, new { error = result.ErrorMessage });
-        }
-
-        return Ok(result.Data);
+        return result.Match<ActionResult<Coupon>>(
+            onSuccess: data => Ok(data),
+            onError: (error, statusCode) => StatusCode(statusCode, new { error }));
     }
 
     [HttpPut("{id}")]
     public async Task<ActionResult> CreateOrUpdateCoupon(Guid id, [FromBody] Coupon request)
     {
-        var result = await _couponService.CreateOrUpdateAsync(id, request);
+        var result = await couponService.CreateOrUpdateAsync(id, request);
 
-        if (!result.Success)
-        {
-            return StatusCode(result.StatusCode, new { error = result.ErrorMessage });
-        }
-
-        return StatusCode(result.StatusCode, result.Data);
+        return result.Match<ActionResult>(
+            onSuccess: data => StatusCode(result.StatusCode, data),
+            onError: (error, statusCode) => StatusCode(statusCode, new { error }));
     }
 
     #region All code below is not going to be reviewed. This is just some helpers to load the data.
