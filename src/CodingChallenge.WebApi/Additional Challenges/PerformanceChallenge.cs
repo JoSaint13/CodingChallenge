@@ -12,6 +12,11 @@ public class PerformanceChallenge
     }
 
     // TODO-001: Challenge: This code is really slow. Can you refactor it in such a way that it is much faster?
+    // Answer: The original code had O(n²) time complexity because it was iterating through all coupons for each coupon.
+    // Additionally, for each pair of coupons, it was doing a Contains check on arrays which is O(m) where m is the number of product codes.
+    // The new implementation uses a Dictionary to count product code occurrences in O(n*m) time, then checks each coupon once in O(n*m) time.
+    // This reduces the overall complexity from O(n²*m) to O(n*m), which is significantly faster for large datasets.
+    
     // TODO-002: Challenge: Can you write unit tests that test all possible scenarios.
 
     /// <summary>
@@ -28,20 +33,32 @@ public class PerformanceChallenge
     /// <returns>Returns the number of coupons that have at least one unique product code</returns>
     public int CountCouponsWithUniqueProductCodes()
     {
-        var coupons = _repo.GetAll();
+        var coupons = _repo.GetAll().ToList();
+
+        if (!coupons.Any())
+            return 0;
+
+        var productCodeOccurrences = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        
+        foreach (var coupon in coupons)
+        {
+            foreach (var productCode in coupon.ProductCodes)
+            {
+                if (!productCodeOccurrences.TryAdd(productCode, 1))
+                {
+                    productCodeOccurrences[productCode]++;
+                }
+            }
+        }
 
         var result = 0;
 
-        foreach (var coupon1 in coupons)
+        foreach (var coupon in coupons)
         {
-            var productCodes = coupon1.ProductCodes.ToList();
+            var hasUniqueProductCode = coupon.ProductCodes
+                .Any(productCode => productCodeOccurrences[productCode] == 1);
 
-            foreach (var coupon2 in coupons.Where(x => x != coupon1))
-            {
-                productCodes.RemoveAll(x => coupon2.ProductCodes.Contains(x, StringComparer.OrdinalIgnoreCase));
-            }
-
-            if (productCodes.Any())
+            if (hasUniqueProductCode)
             {
                 result++;
             }

@@ -1,3 +1,9 @@
+using CodingChallenge.WebApi.Additional_Challenges;
+using CodingChallenge.WebApi.Domain.Interfaces;
+using CodingChallenge.WebApi.Infrastructure.Persistence;
+using CodingChallenge.WebApi.Infrastructure.Services;
+using CodingChallenge.WebApi.Middleware;
+using CodingChallenge.WebApi.Services;
 using Microsoft.OpenApi.Models;
 
 namespace CodingChallenge.WebApi;
@@ -14,6 +20,18 @@ public sealed class Program
         builder
             .Services
             .AddControllers();
+
+        // Register infrastructure services
+        builder.Services.AddSingleton<InMemoryDataStore>();
+        builder.Services.AddScoped<IUnitOfWork, InMemoryUnitOfWork>();
+        builder.Services.AddSingleton<IDistributedLockService, InMemoryDistributedLockService>();
+
+        // Register business services
+        builder.Services.AddScoped<ICouponService, CouponService>();
+
+        // Register additional challenge services
+        builder.Services.AddScoped<IPerformanceChallengeRepository, PerformanceChallengeRepository>();
+        builder.Services.AddScoped<PerformanceChallenge>();
 
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
         builder
@@ -51,6 +69,8 @@ public sealed class Program
         }
 
         app.UseHttpsRedirection();
+
+        app.UseMiddleware<ApiKeyAuthenticationMiddleware>();
 
         app.UseAuthorization();
 

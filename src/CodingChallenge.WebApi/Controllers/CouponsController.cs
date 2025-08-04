@@ -1,7 +1,9 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
 using CodingChallenge.WebApi.Models;
+using CodingChallenge.WebApi.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CodingChallenge.WebApi.Controllers;
@@ -10,22 +12,144 @@ namespace CodingChallenge.WebApi.Controllers;
 [Route("[controller]")]
 public class CouponsController : ControllerBase
 {
-    [HttpGet]
-    public async Task<ActionResult<Coupon>> GetCouponByCouponCode(string couponCode)
+    private readonly ICouponService _couponService;
+    private readonly ILogger<CouponsController> _logger;
+
+    public CouponsController(ICouponService couponService, ILogger<CouponsController> logger)
     {
-        return Ok(new Coupon(Guid.NewGuid(), "Name", "Description", couponCode, 10.1m, 1, 1, new[] { "AA", "BB" }));
+        _couponService = couponService ?? throw new ArgumentNullException(nameof(couponService));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<Coupon>> GetCouponByCouponCode([Required] string couponCode)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(couponCode))
+            {
+                return BadRequest("Coupon code is required");
+            }
+
+            var coupon = await _couponService.GetByCouponCodeAsync(couponCode);
+            
+            if (coupon == null)
+            {
+                return NotFound($"Coupon with code '{couponCode}' not found");
+            }
+
+            return Ok(coupon);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving coupon by code {CouponCode}", couponCode);
+            return StatusCode(500, "An error occurred while retrieving the coupon");
+        }
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<Coupon>> GetCoupon(Guid id)
     {
-        return Ok(new Coupon(id, "Name", "Description", "123", 10.1m, 1, 1, new[] { "AA", "BB" }));
+        try
+        {
+            if (id == Guid.Empty)
+            {
+                return BadRequest("Invalid coupon ID");
+            }
+
+            var coupon = await _couponService.GetByIdAsync(id);
+            
+            if (coupon == null)
+            {
+                return NotFound($"Coupon with ID '{id}' not found");
+            }
+
+            return Ok(coupon);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving coupon by ID {CouponId}", id);
+            return StatusCode(500, "An error occurred while retrieving the coupon");
+        }
     }
 
     [HttpPut("{id}")]
-    public async Task<ActionResult> CreateOrUpdateCoupon(Guid id, [FromBody] Coupon request)
+    public async Task<ActionResult<Coupon>> CreateOrUpdateCoupon(Guid id, [FromBody] Coupon request)
     {
-        return Ok();
+        try
+        {
+            if (id == Guid.Empty)
+            {
+                return BadRequest("Invalid coupon ID");
+            }
+
+            if (request == null)
+            {
+                return BadRequest("Request body is required");
+            }
+
+            if (id != request.Id)
+            {
+                return BadRequest("ID in URL does not match ID in request body");
+            }
+
+            var result = await _couponService.CreateOrUpdateAsync(id, request);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            _logger.LogWarning(ex, "Invalid argument for coupon {CouponId}", id);
+            return BadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "Invalid operation for coupon {CouponId}", id);
+            return Conflict(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error creating/updating coupon {CouponId}", id);
+            return StatusCode(500, "An error occurred while processing the coupon");
+        }
+    }
+
+    [HttpPut("{id}/usage")]
+    public async Task<ActionResult<Coupon>> UpdateCouponUsage(Guid id, [FromBody] UpdateUsageRequest request)
+    {
+        try
+        {
+            if (id == Guid.Empty)
+            {
+                return BadRequest("Invalid coupon ID");
+            }
+
+            if (request == null)
+            {
+                return BadRequest("Request body is required");
+            }
+
+            Coupon result;
+            if (request.Increment)
+            {
+                result = await _couponService.IncrementUsageAsync(id);
+            }
+            else
+            {
+                result = await _couponService.DecrementUsageAsync(id);
+            }
+
+            return Ok(result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "Invalid operation for coupon usage update {CouponId}", id);
+            return Conflict(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating coupon usage {CouponId}", id);
+            return StatusCode(500, "An error occurred while updating coupon usage");
+        }
     }
 
     #region All code below is not going to be reviewed. This is just some helpers to load the data.
