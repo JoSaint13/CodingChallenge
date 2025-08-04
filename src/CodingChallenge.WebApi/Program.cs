@@ -1,4 +1,6 @@
 using Microsoft.OpenApi.Models;
+using CodingChallenge.WebApi.Services;
+using CodingChallenge.WebApi.Additional_Challenges;
 
 namespace CodingChallenge.WebApi;
 
@@ -14,6 +16,14 @@ public sealed class Program
         builder
             .Services
             .AddControllers();
+
+        // Register application services
+        builder.Services.AddSingleton<ICouponRepository, CouponRepository>();
+        builder.Services.AddScoped<ICouponService, CouponService>();
+
+        // Register PerformanceChallenge dependencies
+        builder.Services.AddScoped<IPerformanceChallengeRepository, PerformanceChallengeRepository>();
+        builder.Services.AddScoped<PerformanceChallenge>();
 
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
         builder

@@ -2,6 +2,7 @@ using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
 using CodingChallenge.WebApi.Models;
+using CodingChallenge.WebApi.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CodingChallenge.WebApi.Controllers;
@@ -10,22 +11,50 @@ namespace CodingChallenge.WebApi.Controllers;
 [Route("[controller]")]
 public class CouponsController : ControllerBase
 {
+    private readonly ICouponService _couponService;
+
+    public CouponsController(ICouponService couponService)
+    {
+        _couponService = couponService;
+    }
+
     [HttpGet]
     public async Task<ActionResult<Coupon>> GetCouponByCouponCode(string couponCode)
     {
-        return Ok(new Coupon(Guid.NewGuid(), "Name", "Description", couponCode, 10.1m, 1, 1, new[] { "AA", "BB" }));
+        var result = await _couponService.GetByCouponCodeAsync(couponCode);
+
+        if (!result.Success)
+        {
+            return StatusCode(result.StatusCode, new { error = result.ErrorMessage });
+        }
+
+        return Ok(result.Data);
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<Coupon>> GetCoupon(Guid id)
     {
-        return Ok(new Coupon(id, "Name", "Description", "123", 10.1m, 1, 1, new[] { "AA", "BB" }));
+        var result = await _couponService.GetByIdAsync(id);
+
+        if (!result.Success)
+        {
+            return StatusCode(result.StatusCode, new { error = result.ErrorMessage });
+        }
+
+        return Ok(result.Data);
     }
 
     [HttpPut("{id}")]
     public async Task<ActionResult> CreateOrUpdateCoupon(Guid id, [FromBody] Coupon request)
     {
-        return Ok();
+        var result = await _couponService.CreateOrUpdateAsync(id, request);
+
+        if (!result.Success)
+        {
+            return StatusCode(result.StatusCode, new { error = result.ErrorMessage });
+        }
+
+        return StatusCode(result.StatusCode, result.Data);
     }
 
     #region All code below is not going to be reviewed. This is just some helpers to load the data.
@@ -43,6 +72,11 @@ public class CouponsController : ControllerBase
     {
         var data = await System.IO.File.ReadAllTextAsync(DataFileName);
         var coupons = JsonSerializer.Deserialize<List<Coupon>>(data);
+
+        if (coupons == null)
+        {
+            return;
+        }
 
         var httpClient = new HttpClient();
         foreach (var coupon in coupons)
