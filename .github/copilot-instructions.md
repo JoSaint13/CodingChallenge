@@ -10,70 +10,151 @@ This is an ASP.NET Core 9.0 Web API for a coupon management system. The API hand
 - Product codes and coupon codes are **case-insensitive** throughout the system
 - MaxUsages=0 means unlimited usage; Usages can only increment/decrement by 1
 
+### Layered Architecture
+```
+Controllers/ (API Layer)
+├── CouponsController - HTTP endpoints with ServiceResult pattern matching
+Services/ (Business Layer)
+├── ICouponService/CouponService - Business logic with validation
+├── ICouponRepository/CouponRepository - Thread-safe data access
+└── ServiceResult<T> - Functional result pattern with Match<TResult>
+```
+
+### Thread-Safe Data Storage
+- `CouponRepository` uses `ConcurrentDictionary<Guid, Coupon>` for ID lookups
+- `ConcurrentDictionary<string, Guid>` with `StringComparer.OrdinalIgnoreCase` for coupon codes
+- Per-coupon usage locks via `ConcurrentDictionary<Guid, object>` for atomic increments
+- All repository methods are async-ready for future database integration
+
 ### API Endpoints (DO NOT MODIFY CONTRACTS)
 - `GET /coupons?couponCode={code}` - Retrieve coupon by code
 - `GET /coupons/{id}` - Retrieve coupon by ID
 - `PUT /coupons/{id}` - Create or update coupon
 - `GET /coupons/Test/Populate` - Test helper to load data from `data.json`
 
-### Data & Testing
-- `data.json`: Contains 10,000+ test coupons for performance testing
-- Performance challenges in `Additional Challenges/` folder require optimization
-- Unit tests go in `CodingChallenge.WebApi.Tests.Unit` project
+## Modern C# Patterns Used
 
-## Key Development Patterns
+### Primary Constructors & Records
+```csharp
+public class CouponService(ICouponRepository repository) : ICouponService
+public record Coupon(Guid Id, string Name, string Description, string CouponCode, decimal Price, int MaxUsages, int Usages, string[] ProductCodes);
+```
+
+### Functional Result Handling
+```csharp
+// ServiceResult with pattern matching
+return result.Match<ActionResult<Coupon>>(
+    onSuccess: data => Ok(data),
+    onError: (error, statusCode) => StatusCode(statusCode, new { error }));
+```
+
+### Advanced Pattern Matching with Guards
+```csharp
+return coupon switch
+{
+    null => ServiceResult<Coupon>.ErrorResult("Coupon cannot be null", 400),
+    { CouponCode: null or "" } => ServiceResult<Coupon>.ErrorResult("Coupon code cannot be empty", 400),
+    { MaxUsages: > 0 } when coupon.Usages > coupon.MaxUsages => ServiceResult<Coupon>.ErrorResult("Usages cannot exceed MaxUsages", 400),
+    _ => ValidateProductCodes(coupon)
+};
+```
+
+### Collection Expressions & LINQ Optimization
+```csharp
+var coupons = [.. productCodes]; // Collection expressions
+var duplicateCode = coupon.ProductCodes
+    .GroupBy(code => code, StringComparer.OrdinalIgnoreCase)
+    .Where(g => g.Count() > 1)
+    .Select(g => g.Key)
+    .FirstOrDefault();
+```
+
+## Testing Conventions
+
+### Test Framework Stack
+- **xUnit** with `[Theory]`, `[MemberData]`, `[ClassData]` for data-driven tests
+- **NSubstitute** for clean mocking syntax: `mockRepo.Received(1).GetAll()`
+- **Shouldly** for expressive assertions: `result.ShouldBe(expectedValue)`
+
+### Data-Driven Test Patterns
+```csharp
+[Theory]
+[MemberData(nameof(BasicScenarioTestData))]
+public void TestMethod(IEnumerable<Coupon> coupons, int expectedCount, string scenario)
+{
+    // Test data includes scenario description for xUnit output
+    scenario.ShouldNotBeNullOrEmpty("Test scenario should be documented");
+}
+
+public static IEnumerable<object[]> BasicScenarioTestData()
+{
+    yield return [testData, expectedResult, "Descriptive scenario name"];
+}
+```
+
+### Performance Testing Approach
+```csharp
+[Theory]
+[ClassData(typeof(PerformanceTestData))]
+public void PerformanceTest(int itemCount, int maxTimeMs, string description)
+{
+    var stopwatch = Stopwatch.StartNew();
+    // Act
+    stopwatch.Stop();
+    stopwatch.ElapsedMilliseconds.ShouldBeLessThan(maxTimeMs);
+}
+```
+
+## Critical Development Rules
+
+### Case Sensitivity Requirements
+- All coupon code comparisons: `StringComparer.OrdinalIgnoreCase`
+- All product code comparisons: `StringComparer.OrdinalIgnoreCase`
+- Repository uses case-insensitive dictionaries throughout
+
+### Concurrency & Thread Safety
+- Usage increment/decrement operations use per-coupon locks
+- `ConcurrentDictionary` for all storage with atomic operations
+- Service will scale with multiple nodes - handle race conditions
 
 ### TODO Challenge Pattern
-When solving TODO challenges, follow this format:
 ```csharp
 // TODO-001: Challenge: [Original challenge description]
 // Answer: [Your explanation of the problem and solution]
 [Your implementation]
 ```
 
-### API Security
-- Uses API key authentication via `X-API-KEY` header
-- Swagger configured with ApiKey security scheme
-- Assumes internal network access (VPN-protected)
-
-## Critical Requirements
-
-### Distributed System Considerations
-- Service will scale with multiple nodes
-- Coupon usage tracking must handle concurrency correctly
-- Limited-use coupons need proper synchronization
-
-### Case Sensitivity Rules
-- All coupon code comparisons: `StringComparer.OrdinalIgnoreCase`
-- All product code comparisons: `StringComparer.OrdinalIgnoreCase`
-
-### Performance Optimization
-- `PerformanceChallenge.cs` contains O(n²) algorithm that needs optimization
-- Focus on reducing nested loops and improving algorithmic complexity
-- Use HashSet/Dictionary for O(1) lookups instead of linear searches
+## Performance Optimization
+- `PerformanceChallenge.cs`: Optimized from O(n²) to O(n) using LINQ GroupBy and frequency maps
+- Replace nested loops with HashSet/Dictionary O(1) lookups
+- Use modern LINQ chains instead of imperative loops where possible
 
 ## Development Workflow
 
-### Running the Application
+### Build & Run
 ```bash
-cd src/CodingChallenge.WebApi
-dotnet run
-```
-
-### Running Tests
-```bash
-cd CodingChallenge.WebApi.Tests.Unit
-dotnet test
+cd src/CodingChallenge.WebApi && dotnet run  # Starts on https://localhost:7071
+cd CodingChallenge.WebApi.Tests.Unit && dotnet test  # Run all tests
 ```
 
 ### Data Population
-Hit `GET /coupons/Test/Populate` after startup to load test data from `data.json`
+1. Start application: `dotnet run`
+2. Hit `GET /coupons/Test/Populate` to load 10,000+ test coupons from `data.json`
+3. Swagger UI available at `/swagger` for API exploration
+
+### Dependency Injection Setup
+```csharp
+// Program.cs - Service registration
+builder.Services.AddSingleton<ICouponRepository, CouponRepository>(); // Singleton for data consistency
+builder.Services.AddScoped<ICouponService, CouponService>();
+builder.Services.AddScoped<IPerformanceChallengeRepository, PerformanceChallengeRepository>();
+```
 
 ## Integration Context
-This service integrates with:
-- API Gateway (exposes coupons to frontend)
-- Email Service (creates coupons for campaigns)
-- Order Service (updates usage counts)
-- Pricing Service (validates and applies coupons)
+Service integrates with:
+- **API Gateway** (exposes coupons to frontend)
+- **Email Service** (creates coupons for campaigns)
+- **Order Service** (updates usage counts)
+- **Pricing Service** (validates and applies coupons)
 
 The service only handles coupon CRUD and usage tracking - pricing logic is external.
