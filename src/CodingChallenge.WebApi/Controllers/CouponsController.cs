@@ -1,6 +1,7 @@
 using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
+using CodingChallenge.WebApi.Application.UseCases;
 using CodingChallenge.WebApi.Models;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,22 +11,48 @@ namespace CodingChallenge.WebApi.Controllers;
 [Route("[controller]")]
 public class CouponsController : ControllerBase
 {
-    [HttpGet]
-    public async Task<ActionResult<Coupon>> GetCouponByCouponCode(string couponCode)
+    private readonly GetCouponByCode _getByCode;
+    private readonly GetCouponById _getById;
+    private readonly UpsertCoupon _upsert;
+
+    public CouponsController(GetCouponByCode getByCode, GetCouponById getById, UpsertCoupon upsert)
     {
-        return Ok(new Coupon(Guid.NewGuid(), "Name", "Description", couponCode, 10.1m, 1, 1, new[] { "AA", "BB" }));
+        _getByCode = getByCode;
+        _getById = getById;
+        _upsert = upsert;
+    }
+    [HttpGet]
+    public async Task<ActionResult<Coupon>> GetCouponByCouponCode([FromQuery] string couponCode)
+    {
+        var result = await _getByCode.ExecuteAsync(couponCode, HttpContext.RequestAborted);
+        if (result is null) return NotFound();
+        return Ok(result);
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<Coupon>> GetCoupon(Guid id)
     {
-        return Ok(new Coupon(id, "Name", "Description", "123", 10.1m, 1, 1, new[] { "AA", "BB" }));
+        var result = await _getById.ExecuteAsync(id, HttpContext.RequestAborted);
+        if (result is null) return NotFound();
+        return Ok(result);
     }
 
     [HttpPut("{id}")]
     public async Task<ActionResult> CreateOrUpdateCoupon(Guid id, [FromBody] Coupon request)
     {
-        return Ok();
+        if (id != request.Id)
+        {
+            return BadRequest(Problem(title: "Id mismatch", detail: "Route id must match body Id."));
+        }
+
+        var result = await _upsert.ExecuteAsync(request, HttpContext.RequestAborted);
+        return result switch
+        {
+            UpsertCoupon.Result.Ok => Ok(),
+            UpsertCoupon.Result.Created => Ok(),
+            UpsertCoupon.Result.Conflict => Conflict(Problem(title: "Conflict", detail: "CouponCode must be unique and immutable.")),
+            _ => StatusCode(StatusCodes.Status500InternalServerError)
+        };
     }
 
     #region All code below is not going to be reviewed. This is just some helpers to load the data.
@@ -42,7 +69,7 @@ public class CouponsController : ControllerBase
     public async Task Populate()
     {
         var data = await System.IO.File.ReadAllTextAsync(DataFileName);
-        var coupons = JsonSerializer.Deserialize<List<Coupon>>(data);
+        var coupons = JsonSerializer.Deserialize<List<Coupon>>(data) ?? new List<Coupon>();
 
         var httpClient = new HttpClient();
         foreach (var coupon in coupons)

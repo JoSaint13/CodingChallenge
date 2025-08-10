@@ -20,10 +20,13 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+  <PackageReference Include="NSubstitute" Version="5.1.0" />
+  <PackageReference Include="Shouldly" Version="4.2.1" />
+  <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.3" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\CodingChallenge.WebApi\CodingChallenge.WebApi.csproj" />
+    <ProjectReference Include="..\..\src\CodingChallenge.WebApi\CodingChallenge.WebApi.csproj" />
   </ItemGroup>
 
 </Project>

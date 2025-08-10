@@ -15,6 +15,12 @@ public sealed class Program
             .Services
             .AddControllers();
 
+        // Application & Infrastructure wiring
+        builder.Services.AddSingleton<CodingChallenge.WebApi.Application.Ports.ICouponRepository, CodingChallenge.WebApi.Infrastructure.Persistence.InMemoryCouponRepository>();
+        builder.Services.AddScoped<CodingChallenge.WebApi.Application.UseCases.GetCouponByCode>();
+        builder.Services.AddScoped<CodingChallenge.WebApi.Application.UseCases.GetCouponById>();
+        builder.Services.AddScoped<CodingChallenge.WebApi.Application.UseCases.UpsertCoupon>();
+
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
         builder
             .Services
