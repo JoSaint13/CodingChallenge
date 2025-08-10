@@ -38,24 +38,24 @@ Implementation steps
    - Implement `UsagePolicy` to compute next usages (unlimited vs bounded; delta ∈ {−1,+1}).
 2) Ports & repository
    - `ICouponRepository`: GetById, GetByCode, ExistsByCode, Upsert, TryUpdateUsages.
-   - `InMemoryCouponRepository`: atomic operations (single critical section per key), dual indexes by Id and CouponCode (case-insensitive).
+   - `InMemoryCouponRepository`: atomic operations (single critical section per key), dual indexes by Id and CouponCode (case-insensitive). [Done]
 3) Application use cases
-   - `GetCouponByCode` and `GetCouponById`: return null for 404, map to DTO.
-   - `UpsertCoupon`: enforce id==body.Id, immutability of `CouponCode`, uniqueness, and usages delta rule.
+   - `GetCouponByCode` and `GetCouponById`: return null for 404, map to DTO. [Done]
+   - `UpsertCoupon`: enforce id==body.Id, immutability of `CouponCode`, uniqueness, and usages delta rule. [Done]
 4) Controllers
-   - `GET /Coupons?couponCode=`: delegate to use case; 200/404.
-   - `GET /Coupons/{id}`: 200/404.
-   - `PUT /Coupons/{id}`: 400 on id mismatch; 409 on code immutability/uniqueness conflict; 200/201 as appropriate.
+   - `GET /Coupons?couponCode=`: delegate to use case; 200/404. [Done]
+   - `GET /Coupons/{id}`: 200/404. [Done]
+   - `PUT /Coupons/{id}`: 400 on id mismatch; 409 on code immutability/uniqueness conflict; 200 (current). 201 differentiation deferred. [Done]
 5) Program wiring
-   - Register repository as singleton; use cases as scoped; add `IClock`.
+   - Register repository as singleton; use cases as scoped. `IClock` deferred. [Done]
 6) Performance challenge (O(n))
-   - Build case-insensitive frequency map of all product codes; count coupons having ≥1 code with freq==1.
+   - Build case-insensitive frequency map of all product codes; count coupons having ≥1 code with freq==1. [Done]
 7) Tests (xUnit + NSubstitute + Shouldly)
-   - Domain: value object equality/casing; `UsagePolicy` boundaries; unlimited mode.
-   - Application: use cases with mocked repo (NSubstitute), including conflicts and not-found paths.
-   - Infrastructure: repository atomicity and case-insensitive indexing (concurrent increment/decrement smoke test).
-   - Web: controller integration with `WebApplicationFactory` (200/400/404/409 paths).
-   - Performance: correctness across edge cases (dup codes across coupons, mixed casing, single coupon, all shared).
+   - Domain: value object equality/casing; `UsagePolicy` boundaries; unlimited mode. [Deferred]
+   - Application: use cases with mocked repo (NSubstitute), including conflicts and not-found paths. [Partially done: Upsert invariant tests]
+   - Infrastructure: repository atomicity and case-insensitive indexing (concurrent increment/decrement smoke test). [Partially done: indexing tests]
+   - Web: controller integration with `WebApplicationFactory` (200/400/404/409 paths). [Done for core paths]
+   - Performance: correctness across edge cases (dup codes across coupons, mixed casing, single coupon, all shared). [Initial set done]
 
 Coding guidelines (latest C# on .NET 9)
 - Use C# latest features supported by .NET 9 (e.g., primary constructors, collection expressions, required members, improved pattern matching, file-scoped namespaces, `readonly` members).
@@ -79,6 +79,7 @@ Best-practice references
 - xUnit, NSubstitute, Shouldly usage patterns
 
 Next steps
-- Scaffold layers and interfaces.
-- Wire DI, migrate controllers to use cases.
-- Implement repository and tests incrementally until green.
+- Add Domain value objects/policy and mapping layer (low-risk, optional for challenge completeness).
+- Consider 201 Created when a new coupon is inserted (keep route shape; tests may need update).
+- Optional: API key filter/middleware honoring X-API-KEY from appsettings.
+- Expand tests for domain value objects and concurrency edge cases.

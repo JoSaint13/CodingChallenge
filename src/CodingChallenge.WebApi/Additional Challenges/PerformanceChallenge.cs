@@ -16,9 +16,9 @@ public class PerformanceChallenge
 
     /// <summary>
     /// Counts coupons that have at least one unique product code (not used by other coupons)
-    /// Example: 
+    /// Example:
     /// Coupon 1: [ PC1, PC2, PC3]
-    /// Coupon 2: [ PC2, PC3 ] 
+    /// Coupon 2: [ PC2, PC3 ]
     /// As Coupon 1 is the only coupon that contains PC1, the count is 1.
     /// </summary>
     /// <param name="coupons">Coupons to check</param>
@@ -28,25 +28,29 @@ public class PerformanceChallenge
     /// <returns>Returns the number of coupons that have at least one unique product code</returns>
     public int CountCouponsWithUniqueProductCodes()
     {
-        var coupons = _repo.GetAll();
+        var coupons = _repo.GetAll().ToList();
+        if (coupons.Count == 0) return 0;
 
-        var result = 0;
-
-        foreach (var coupon1 in coupons)
+        // Build frequency map of product codes (case-insensitive)
+        var freq = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in coupons)
         {
-            var productCodes = coupon1.ProductCodes.ToList();
-
-            foreach (var coupon2 in coupons.Where(x => x != coupon1))
+            foreach (var code in c.ProductCodes)
             {
-                productCodes.RemoveAll(x => coupon2.ProductCodes.Contains(x, StringComparer.OrdinalIgnoreCase));
-            }
-
-            if (productCodes.Any())
-            {
-                result++;
+                if (freq.TryGetValue(code, out var count))
+                    freq[code] = count + 1;
+                else
+                    freq[code] = 1;
             }
         }
 
+        // Count coupons having at least one code with freq==1
+        var result = 0;
+        foreach (var c in coupons)
+        {
+            var hasUnique = c.ProductCodes.Any(code => freq.TryGetValue(code, out var count) && count == 1);
+            if (hasUnique) result++;
+        }
         return result;
     }
 }

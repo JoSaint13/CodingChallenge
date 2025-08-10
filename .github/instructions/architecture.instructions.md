@@ -8,28 +8,37 @@ Guiding principles
 - Onion layers: Domain (core) -> Application (use cases) -> Infrastructure (adapters) -> Web (controllers). Dependencies point inward only.
 - Clean code: small, single-purpose types, DI everywhere, immutable DTOs, case-insensitive comparisons via StringComparer.OrdinalIgnoreCase.
 
-Target package structure (no route shape changes)
-- src/CodingChallenge.WebApi
-  - Domain/
-    - Entities/Coupon.cs (domain-focused type; can wrap current record for internal logic)
-    - ValueObjects/ProductCode.cs, CouponCode.cs (case-insensitive semantics)
-    - Rules/UsagePolicy.cs (MaxUsages/Usages invariants)
-    - Services/ICouponRepository.cs (port), IClock.cs
-  - Application/
-    - UseCases/GetCouponByCode.cs
-    - UseCases/GetCouponById.cs
-    - UseCases/UpsertCoupon.cs (validates id match, immutability of CouponCode, usages delta ±1)
-    - Mappers/CouponDtoMapper.cs (between Domain and API model)
-  - Infrastructure/
-    - Persistence/InMemoryCouponRepository.cs (singleton ConcurrentDictionary keyed by Id and CouponCode, OrdinalIgnoreCase)
-    - Persistence/JsonFileCouponRepository.cs (optional)
-    - Time/SystemClock.cs
-  - Web/
-    - Controllers/HomeController.cs (thin; already OK)
-    - Controllers/CouponsController.cs (delegate to use cases)
-    - Filters/ApiKeyFilter.cs (optional header check for X-API-KEY)
-  - Models/ (keep API contract record Coupon; do not change shape)
-  - Program.cs (DI wiring for ports to adapters)
+Current implementation snapshot (keep routes/contracts unchanged)
+- Web (controllers)
+  - Controllers/HomeController.cs (GET /)
+  - Controllers/CouponsController.cs (GET by code/id; PUT upsert; Populate)
+- Application
+  - Ports: Application/Ports/ICouponRepository.cs
+  - UseCases: Application/UseCases/{GetCouponByCode, GetCouponById, UpsertCoupon}.cs
+- Infrastructure
+  - Persistence/InMemoryCouponRepository.cs (case-insensitive indices; atomic upserts)
+- Models
+  - Models/Coupon.cs (API contract; do not change)
+  - Models/AppInformationResponse.cs
+- Program.cs (DI wiring for repository and use cases)
+
+Recommended target layering (future-friendly)
+- Domain/ (future)
+  - Entities/CouponEntity (behavior and rules)
+  - ValueObjects/{ProductCode, CouponCode} (case-insensitive semantics)
+  - Rules/UsagePolicy (MaxUsages/Usages invariants)
+  - Services/IClock (optional)
+- Application/
+  - UseCases/{GetCouponByCode, GetCouponById, UpsertCoupon}
+  - Mappers/CouponDtoMapper (optional)
+- Infrastructure/
+  - Persistence/InMemoryCouponRepository (current)
+  - Persistence/JsonFileCouponRepository (optional)
+  - Time/SystemClock (optional)
+- Web/
+  - Controllers/HomeController, CouponsController (thin; delegate to use cases)
+  - Filters/ApiKeyFilter (optional, header X-API-KEY)
+  - Program.cs (DI wiring)
 
 Data flow examples
 - GET /Coupons?couponCode=CODE
@@ -44,12 +53,11 @@ Domain rules to enforce in Application/Domain
 - Concurrency: adapters must make updates atomic; expose increment/decrement methods if needed.
 
 Minimal contracts (ports)
-- ICouponRepository
-  - Task<Coupon?> GetById(Guid id)
-  - Task<Coupon?> GetByCode(string code)
-  - Task<bool> ExistsByCode(string code)
-  - Task Upsert(Coupon coupon, CancellationToken ct)
-  - Task<bool> TryUpdateUsages(Guid id, int delta, CancellationToken ct) // validate delta ∈ {−1, +1}; enforce limits
+- ICouponRepository (current code)
+  - Task<Coupon?> GetByIdAsync(Guid id, CancellationToken ct)
+  - Task<Coupon?> GetByCodeAsync(string couponCode, CancellationToken ct)
+  - Task UpsertAsync(Coupon coupon, CancellationToken ct)
+  - Note: Additional methods like ExistsByCode/TryUpdateUsages can be added later if needed; current invariants are enforced in the Upsert use case and repository.
 
 Web/API mapping
 - Keep `Models/Coupon` record for I/O. Internally use Domain entity with richer behavior and map at the boundary.
@@ -57,22 +65,24 @@ Web/API mapping
 
 DI wiring (Program.cs)
 - services.AddControllers()
-- services.AddSingleton<ICouponRepository, InMemoryCouponRepository>() // simple default
-- services.AddSingleton<IClock, SystemClock>()
-- services.AddScoped<GetCouponByCode>() / GetCouponById / UpsertCoupon
+- services.AddSingleton<ICouponRepository, InMemoryCouponRepository>() // in-memory store
+- services.AddScoped<GetCouponByCode>(); services.AddScoped<GetCouponById>(); services.AddScoped<UpsertCoupon>();
+- Swagger is enabled in Development; optional API key header configured in OpenAPI
 
 Testing strategy
 - Unit: Domain rules (UsagePolicy, code comparisons), Application use cases with fake repository.
 - Integration: Controllers via WebApplicationFactory, repository in-memory adapter.
 - PerformanceChallenge: move algorithm into Application service; refactor to O(n) by counting product-code frequencies using OrdinalIgnoreCase.
 
-Incremental migration plan
-- Step 1: Add Domain/Application layers alongside existing Models; introduce ICouponRepository and in-memory adapter.
-- Step 2: Implement use cases and wire DI; update controllers to call use cases (routes unchanged).
-- Step 3: Enforce invariants in use cases; add unit tests.
-- Step 4: Refactor PerformanceChallenge using frequency dictionaries and add tests.
-- Step 5: Optionally add ApiKey filter/middleware honoring X-API-KEY.
+Incremental migration plan (status)
+- Step 1: Add Application layer and ICouponRepository; in-memory adapter. [Done]
+- Step 2: Implement use cases and wire DI; controllers call use cases. [Done]
+- Step 3: Enforce invariants in Upsert use case and repository; add unit/integration tests. [Done]
+- Step 4: Refactor PerformanceChallenge to O(n) and add tests. [Done]
+- Step 5: Optionally add ApiKey filter/middleware honoring X-API-KEY. [Deferred]
 
 Notes
 - Keep `Controllers/CouponsController.cs` signatures and `Models/Coupon.cs` unchanged to satisfy external tests.
-- Prefer StringComparer.OrdinalIgnoreCase everywhere keys/sets are involved.
+- Prefer `StringComparer.OrdinalIgnoreCase` everywhere keys/sets are involved.
+- Case-insensitive uniqueness for `CouponCode`; immutable after creation.
+- `MaxUsages == 0` means unlimited; otherwise `Usages` changes validated as ±1 per operation; non-negative; bounds respected.
