@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\CodingChallenge.WebApi\CodingChallenge.WebApi.csproj" />
+    <ProjectReference Include="..\..\src\CodingChallenge.WebApi\CodingChallenge.WebApi.csproj" />
   </ItemGroup>
 
 </Project>

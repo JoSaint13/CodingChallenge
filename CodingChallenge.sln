@@ -16,7 +16,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CodingChallenge.WebApi", "s
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{3E2D7A40-2E93-40AE-9F51-BF0A11695A47}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CodingChallenge.WebApi.Tests.Unit", "tests\CodingChallenge.WebApi.Tests.Unit.csproj", "{71041C4E-D2A9-49FA-895B-CF82951A39DE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CodingChallenge.WebApi.Tests.Unit", "tests\CodingChallenge.WebApi.Tests.Unit\CodingChallenge.WebApi.Tests.Unit.csproj", "{71041C4E-D2A9-49FA-895B-CF82951A39DE}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
