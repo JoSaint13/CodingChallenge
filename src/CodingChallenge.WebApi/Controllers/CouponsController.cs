@@ -2,30 +2,43 @@ using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
 using CodingChallenge.WebApi.Models;
+using CodingChallenge.WebApi.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CodingChallenge.WebApi.Controllers;
 
 [ApiController]
 [Route("[controller]")]
-public class CouponsController : ControllerBase
+public class CouponsController(ICouponService couponService) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<Coupon>> GetCouponByCouponCode(string couponCode)
     {
-        return Ok(new Coupon(Guid.NewGuid(), "Name", "Description", couponCode, 10.1m, 1, 1, new[] { "AA", "BB" }));
+        var result = await couponService.GetByCouponCodeAsync(couponCode);
+
+        return result.Match<ActionResult<Coupon>>(
+            onSuccess: data => Ok(data),
+            onError: (error, statusCode) => StatusCode(statusCode, new { error }));
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<Coupon>> GetCoupon(Guid id)
     {
-        return Ok(new Coupon(id, "Name", "Description", "123", 10.1m, 1, 1, new[] { "AA", "BB" }));
+        var result = await couponService.GetByIdAsync(id);
+
+        return result.Match<ActionResult<Coupon>>(
+            onSuccess: data => Ok(data),
+            onError: (error, statusCode) => StatusCode(statusCode, new { error }));
     }
 
     [HttpPut("{id}")]
     public async Task<ActionResult> CreateOrUpdateCoupon(Guid id, [FromBody] Coupon request)
     {
-        return Ok();
+        var result = await couponService.CreateOrUpdateAsync(id, request);
+
+        return result.Match<ActionResult>(
+            onSuccess: data => StatusCode(result.StatusCode, data),
+            onError: (error, statusCode) => StatusCode(statusCode, new { error }));
     }
 
     #region All code below is not going to be reviewed. This is just some helpers to load the data.
@@ -43,6 +56,11 @@ public class CouponsController : ControllerBase
     {
         var data = await System.IO.File.ReadAllTextAsync(DataFileName);
         var coupons = JsonSerializer.Deserialize<List<Coupon>>(data);
+
+        if (coupons == null)
+        {
+            return;
+        }
 
         var httpClient = new HttpClient();
         foreach (var coupon in coupons)

@@ -2,23 +2,23 @@
 
 namespace CodingChallenge.WebApi.Additional_Challenges;
 
-public class PerformanceChallenge
+public class PerformanceChallenge(IPerformanceChallengeRepository repo)
 {
-    private readonly IPerformanceChallengeRepository _repo;
-
-    public PerformanceChallenge(IPerformanceChallengeRepository repo)
-    {
-        _repo = repo;
-    }
-
     // TODO-001: Challenge: This code is really slow. Can you refactor it in such a way that it is much faster?
+    // Answer: The original O(n²) algorithm used nested loops with expensive list operations.
+    // Optimized to O(n) by building a product code frequency map in first pass,
+    // then counting coupons with unique codes in second pass. Eliminated nested loops
+    // and expensive RemoveAll/Contains operations.
+
     // TODO-002: Challenge: Can you write unit tests that test all possible scenarios.
+    // Answer: Comprehensive unit tests implemented in PerformanceChallengeTests.cs covering
+    // all edge cases including empty lists, single coupons, overlapping codes, and case sensitivity.
 
     /// <summary>
     /// Counts coupons that have at least one unique product code (not used by other coupons)
-    /// Example: 
+    /// Example:
     /// Coupon 1: [ PC1, PC2, PC3]
-    /// Coupon 2: [ PC2, PC3 ] 
+    /// Coupon 2: [ PC2, PC3 ]
     /// As Coupon 1 is the only coupon that contains PC1, the count is 1.
     /// </summary>
     /// <param name="coupons">Coupons to check</param>
@@ -28,25 +28,19 @@ public class PerformanceChallenge
     /// <returns>Returns the number of coupons that have at least one unique product code</returns>
     public int CountCouponsWithUniqueProductCodes()
     {
-        var coupons = _repo.GetAll();
+        var coupons = repo.GetAll();
 
-        var result = 0;
+        // Optimized O(n) algorithm using modern C# features
 
-        foreach (var coupon1 in coupons)
-        {
-            var productCodes = coupon1.ProductCodes.ToList();
+        // Step 1: Build frequency map using LINQ GroupBy and ToDictionary - O(n * m)
+        var productCodeFrequency = coupons
+            .SelectMany(coupon => coupon.ProductCodes)
+            .GroupBy(code => code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
-            foreach (var coupon2 in coupons.Where(x => x != coupon1))
-            {
-                productCodes.RemoveAll(x => coupon2.ProductCodes.Contains(x, StringComparer.OrdinalIgnoreCase));
-            }
-
-            if (productCodes.Any())
-            {
-                result++;
-            }
-        }
-
-        return result;
+        // Step 2: Count coupons with unique product codes using LINQ - O(n * m)
+        return coupons.Count(coupon =>
+            coupon.ProductCodes.Any(code =>
+                productCodeFrequency.GetValueOrDefault(code, 0) == 1));
     }
 }
